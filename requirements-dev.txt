@@ -1,0 +1,5 @@
+panda3d==1.10.16
+types-panda3d==0.4.1
+mypy
+flake8
+pytest
