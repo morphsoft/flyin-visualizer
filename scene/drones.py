@@ -160,27 +160,30 @@ class DroneView:
     def _build_model(self) -> None:
         """Assemble body, arms, lights and rotors."""
         color = paint(self._color)
+        frame: NodePath = self.node.attachNewNode("frame")
         body = Mesh()
         body.box(Vec3(0, 0, 0), Vec3(0.5, 0.8, 0.22), STEEL)
-        body.attach(self.node, "body")
+        body.attach(frame, "body")
         for heading in (45, 135):
             arm = Mesh()
             arm.box(Vec3(0, 0, 0.02), Vec3(1.7, 0.09, 0.08), DARK)
-            arm.attach(self.node, "arm").setH(heading)
+            arm.attach(frame, "arm").setH(heading)
         lights = Mesh()
         lights.box(Vec3(0, 0.41, 0), Vec3(0.34, 0.04, 0.09), color)
         lights.box(Vec3(0, 0, -0.13), Vec3(0.3, 0.55, 0.04), color)
         lights.box(Vec3(0, -0.05, 0.14), Vec3(0.38, 0.6, 0.12), color)
-        lights.attach(self.node, "lights", glowing=True)
+        lights.attach(frame, "lights", glowing=True)
         for x, y in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
-            mount: NodePath = self.node.attachNewNode("mount")
-            mount.setPos(x * 0.6, y * 0.6, 0.12)
+            place = Vec3(x * 0.6, y * 0.6, 0.12)
             rim = Mesh()
             rim.ring(0.33, 0.42, -0.03, 0.03, color, 24)
-            rim.attach(mount, "rim", glowing=True)
+            rim.attach(frame, "rim", glowing=True).setPos(place)
             blades = Mesh()
             blades.box(Vec3(0, 0, 0), Vec3(0.68, 0.07, 0.02), STEEL)
-            self._rotors.append(blades.attach(mount, "blades"))
+            rotor = blades.attach(self.node, "blades")
+            rotor.setPos(place)
+            self._rotors.append(rotor)
+        frame.flattenStrong()   # everything that never moves on its own
 
     def _build_ring(self, parent: NodePath, radius: float) -> NodePath:
         """Make a thin glowing ring."""
