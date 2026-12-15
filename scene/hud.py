@@ -391,7 +391,8 @@ class Hud:
         """Write the turn and the speed."""
         player, turns = self._show.player, self._show.data.timeline.turns
         turn = min(int(player.time) + 1, turns)
-        self._title.write(f"Turn {turn} / {turns}   x{player.speed:g}")
+        self._title.write(f"Turn {turn} / {turns}   x{player.speed:g}"
+                          + ("   muted" if self._show.sounds.muted else ""))
 
     def _update_list(self) -> None:
         """Write the drone list on its backdrop."""

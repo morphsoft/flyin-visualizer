@@ -1,6 +1,8 @@
 """The show window: opens, plays and closes without harming the host."""
 
 import math
+from bisect import bisect_left
+from collections import Counter
 from typing import Literal
 
 from direct.showbase.ShowBase import ShowBase
@@ -21,6 +23,7 @@ from .drones import DroneView
 from .effects import BlastPool, Impact, Ripple, Wreck
 from .hud import Hud, free_areas
 from .network import Network
+from .sounds import SoundBox
 from .tags import thin_out
 
 HAZE = Vec4(0.075, 0.06, 0.16, 1)
@@ -39,6 +42,9 @@ multisamples 4
 
 class ShowWindow(ShowBase):
     """One show, from opening the window to closing it."""
+
+    _JOLTS = {"boom": 1.0, "deliver": 0.22}
+    _CHORUS = 3         # how often one sound may start in the same frame
 
     def __init__(self, data: ShowData, settings: Settings,
                  offscreen: bool = False,
@@ -79,6 +85,7 @@ class ShowWindow(ShowBase):
             number: DroneView(self.render, path, self.palette.drone(number))
             for number, path in self.data.timeline.paths.items()}
         self._build_effects()
+        self.sounds = SoundBox(self, self.settings.muted)
         self.selected: int | None = None
         self.ridden = 0
         self.pointer: tuple[float, float] | None = None
@@ -137,6 +144,8 @@ class ShowWindow(ShowBase):
         """Close the window and free everything. Safe to call twice."""
         if not self.closed:
             self.closed = True
+            if hasattr(self, "sounds"):
+                self.sounds.close()
             if self._task:          # the task list is shared by every show
                 self.taskMgr.remove(self._task)
                 self._task = None   # it would keep this show in memory
@@ -179,22 +188,27 @@ class ShowWindow(ShowBase):
 
     def toggle_play(self) -> None:
         """Pause or resume; at the end, replay."""
+        self.sounds.play("click")
         self.player.toggle()
 
     def replay(self) -> None:
         """Start again from the first turn."""
+        self.sounds.play("click")
         self.player.replay()
 
     def faster(self) -> None:
         """Speed up."""
+        self.sounds.play("click")
         self.player.faster()
 
     def slower(self) -> None:
         """Slow down."""
+        self.sounds.play("click")
         self.player.slower()
 
     def toggle_view(self) -> None:
         """Switch between 2D and 3D."""
+        self.sounds.play("click")
         self.rig.toggle_top()
 
     def next_ride(self) -> None:
@@ -247,14 +261,21 @@ class ShowWindow(ShowBase):
                  + [wreck.tag for wreck in self.wrecks.values()], self.rig)
 
     def _feel(self, before: float, after: float, seconds: float) -> None:
-        """React to the events that were just played."""
+        """Hear and feel the events that were just played."""
         self.impact.update(seconds)
-        for event in self.data.timeline.events:
-            if before <= event.time < after:
-                if event.name == "boom":
-                    self.impact.hit(1.0)
-                elif event.name == "deliver":
-                    self.impact.hit(0.22)
+        heard: Counter[str] = Counter()
+        events = self.data.timeline.events
+        for event in events[bisect_left(events, (before,)):
+                            bisect_left(events, (after,))]:
+            self.impact.hit(self._JOLTS.get(event.name, 0.0))
+            heard[event.name] += 1
+            if heard[event.name] <= self._CHORUS:
+                self.sounds.play(
+                    event.name, 0.9 + 0.2 * (event.drone * 0.618 % 1))
+        volume = 0.0
+        if self.player.playing:
+            volume = 0.22 if self.rig.mode == "ride" else 0.06
+        self.sounds.set_hum(volume, 0.85 + 0.15 * self.player.speed)
 
     def _jolt(self, clock: float) -> None:
         """Shake the camera and light up the screen."""

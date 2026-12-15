@@ -27,7 +27,8 @@ class Controls:
         for key, action in (
                 ("escape", show.userExit), ("v", show.toggle_view),
                 ("c", show.next_ride), ("space", show.toggle_play),
-                ("r", show.replay), ("arrow_up", show.faster),
+                ("r", show.replay),
+                ("m", show.sounds.toggle_mute), ("arrow_up", show.faster),
                 ("arrow_down", show.slower), ("mouse1", self._mouse_down),
                 ("mouse1-up", self._mouse_up)):
             show.accept(key, action)
