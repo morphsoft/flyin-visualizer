@@ -13,6 +13,8 @@ from ..errors import GraphicsError
 from ..palette import Palette
 from ..player import Player
 from ..show import Settings, ShowData
+from .camera import CameraRig
+from .controls import Controls
 from .network import Network
 
 HAZE = Vec4(0.075, 0.06, 0.16, 1)
@@ -38,6 +40,7 @@ class ShowWindow(ShowBase):
         """Open the window and build the world."""
         self.closed = False
         self._leaving = False
+        self._task: Task.Task | None = None
         self.data = data
         self.settings = settings
         self.player = Player(data.timeline.length)
@@ -63,8 +66,10 @@ class ShowWindow(ShowBase):
         self._build_lights()
         self.palette = Palette()
         self.network = Network(self.render, self.data, self.palette)
-        self.accept("escape", self.userExit)
-        self.taskMgr.add(self._every_frame, "show-frame")
+        self.rig = CameraRig(self, self.data.layout)
+        self._pointer: tuple[float, float] | None = None
+        self._controls = Controls(self)
+        self._task = self.taskMgr.add(self._every_frame, "show-frame")
 
     def _build_lights(self) -> None:
         """Add moonlight and a warm glow from the city."""
@@ -98,6 +103,8 @@ class ShowWindow(ShowBase):
         """Close the window and free everything. Safe to call twice."""
         if not self.closed:
             self.closed = True
+            if self._task:          # the task list is shared by every show
+                self.taskMgr.remove(self._task)
             self.destroy()
 
     # ------------------------------------------------------------- drawing
@@ -106,6 +113,10 @@ class ShowWindow(ShowBase):
         """Play a number of frames."""
         for _ in range(frames):
             self.taskMgr.step()
+
+    def point_at(self, x: float, y: float) -> None:
+        """Remember where the mouse is, from -1 to 1."""
+        self._pointer = (x, y)
 
     def show_at(self, time: float) -> None:
         """Pause on one moment and draw it."""
@@ -124,7 +135,11 @@ class ShowWindow(ShowBase):
 
     def _every_frame(self, task: Task.Task) -> int:
         """Advance the show and redraw it."""
-        self.player.advance(self.clock.getDt())
-        self.network.update(self.clock.getFrameTime(), 0.0)
+        seconds = self.clock.getDt()
+        self.player.advance(seconds)
+        self._controls.update(seconds)
+        self.rig.update(seconds, None)
+        self.network.update(self.clock.getFrameTime(), self.rig.flat)
+        self.network.arrange_labels(self.rig, self._pointer)
         again: int = Task.cont
         return again

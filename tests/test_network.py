@@ -35,4 +35,4 @@ def label_text(label: NodePath) -> str:
     """Read the words of a label."""
     node = label.node()
     assert isinstance(node, TextNode)
-    return node.getText()
+    return str(node.getText())

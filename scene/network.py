@@ -1,19 +1,23 @@
 """The landing pads, the links between them and the zone names."""
 
+import math
 from collections import defaultdict
 
 from panda3d.core import LineSegs, NodePath, TextNode, Vec3, Vec4
 
+from ..labels import LabelBox, pick_labels
 from ..layout import PAD_RADIUS, Point, flat_distance
 from ..mapfile import Link, Zone, ZoneType
 from ..palette import Palette
 from ..show import ShowData
+from .camera import CameraRig
 from .mesh import WHITE, Mesh, paint
 
 
 class Network:
     """Everything the map file describes, standing in the world."""
 
+    _TEXT_SIZE = 0.042      # share of half the screen's height
     _STONE = Vec4(0.17, 0.19, 0.30, 1)
     _DECK = Vec4(0.24, 0.27, 0.40, 1)
     _PALE = Vec4(0.75, 0.8, 0.95, 1)
@@ -28,16 +32,65 @@ class Network:
         self._root: NodePath = parent.attachNewNode("network")
         self._rainbows: list[NodePath] = []
         self.labels: dict[str, NodePath] = {}
+        self._words: dict[str, TextNode] = {}
+        self.visible_labels: set[str] = set()
         for zone in data.zones.zones.values():
             self._build_pad(zone, data.layout.pads[zone.name])
         self._build_links()
 
     def update(self, clock: float, flat: float) -> None:
-        """Animate rainbow pads and place names for the current view."""
+        """Animate rainbow pads."""
         for rainbow in self._rainbows:
             rainbow.setColorScale(paint(self._palette.rainbow(clock)))
-        for label in self.labels.values():
-            label.setPos(0, -4.4 * flat, 4.2 - 2.2 * flat)
+
+    def arrange_labels(
+            self, rig: CameraRig, pointer: tuple[float, float] | None) -> None:
+        """Keep names readable: same size on screen and never overlapping."""
+        zones, pads = self._data.zones, self._data.layout.pads
+        pointed = self._pointed_zone(rig, pointer) if pointer else None
+        flat, aspect = rig.flat, rig.aspect
+        boxes = []
+        for name, label in self.labels.items():
+            pad = pads[name]
+            unit = rig.unit_at(pad)
+            scale = unit * self._TEXT_SIZE
+            drop = (PAD_RADIUS + scale * 1.1) * flat
+            rise = (3.2 + scale * 0.6) * (1 - flat) + 2 * flat
+            label.setPos(0, -drop, rise)
+            label.setScale(scale)
+            spot = rig.on_screen(Point(pad.x, pad.y - drop, pad.z + rise))
+            if spot is None:
+                continue
+            words = self._words[name]
+            wide, tall = scale / (unit * aspect), scale / unit
+            boxes.append(LabelBox(
+                name, spot[0] + words.getLeft() * wide,
+                spot[0] + words.getRight() * wide,
+                spot[1] + words.getBottom() * tall,
+                spot[1] + words.getTop() * tall,
+                3 if name == pointed else
+                2 if name in (zones.start, zones.end) else 1))
+        self.visible_labels = pick_labels(boxes)
+        for name, label in self.labels.items():
+            if name in self.visible_labels:
+                label.show()
+            else:
+                label.hide()
+
+    def _pointed_zone(
+            self, rig: CameraRig, pointer: tuple[float, float]) -> str | None:
+        """Find the zone under the mouse."""
+        found, nearest = None, 1.0
+        for name, pad in self._data.layout.pads.items():
+            spot = rig.on_screen(pad)
+            if spot is None:
+                continue
+            away = math.hypot((spot[0] - pointer[0]) * rig.aspect,
+                              spot[1] - pointer[1])
+            reach = max(0.05, PAD_RADIUS / rig.unit_at(pad))
+            if away / reach < nearest:
+                found, nearest = name, away / reach
+        return found
 
     def _build_pad(self, zone: Zone, place: Point) -> None:
         """Raise one landing pad on its tower."""
@@ -71,8 +124,7 @@ class Network:
                 bar.attach(pad, "cross", glowing=True).setH(heading)
         self.labels[zone.name] = self._build_label(zone, pad)
 
-    @staticmethod
-    def _build_label(zone: Zone, pad: NodePath) -> NodePath:
+    def _build_label(self, zone: Zone, pad: NodePath) -> NodePath:
         """Write the zone's name, its room and its kind."""
         words = zone.name
         if zone.capacity is not None and zone.capacity > 1:
@@ -85,6 +137,7 @@ class Network:
         text.setTextColor(0.86, 0.9, 1.0, 1)
         text.setShadow(0.05, 0.05)
         text.setShadowColor(0, 0, 0, 0.8)
+        self._words[zone.name] = text
         label: NodePath = pad.attachNewNode(text)
         label.setBillboardPointEye()
         label.setLightOff()
