@@ -2,6 +2,7 @@
 
 import math
 from collections import defaultdict
+from collections.abc import Sequence
 
 from panda3d.core import LineSegs, NodePath, TextNode, Vec3, Vec4
 
@@ -44,7 +45,8 @@ class Network:
             rainbow.setColorScale(paint(self._palette.rainbow(clock)))
 
     def arrange_labels(
-            self, rig: CameraRig, pointer: tuple[float, float] | None) -> None:
+            self, rig: CameraRig, pointer: tuple[float, float] | None,
+            taken: Sequence[LabelBox] = ()) -> None:
         """Keep names readable: same size on screen and never overlapping."""
         zones, pads = self._data.zones, self._data.layout.pads
         pointed = self._pointed_zone(rig, pointer) if pointer else None
@@ -70,7 +72,7 @@ class Network:
                 spot[1] + words.getTop() * tall,
                 3 if name == pointed else
                 2 if name in (zones.start, zones.end) else 1))
-        self.visible_labels = pick_labels(boxes)
+        self.visible_labels = pick_labels(boxes, taken)
         for name, label in self.labels.items():
             if name in self.visible_labels:
                 label.show()

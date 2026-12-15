@@ -6,8 +6,9 @@ from typing import Literal
 from direct.showbase.ShowBase import ShowBase
 from direct.task import Task
 from panda3d.core import (
-    AmbientLight, AntialiasAttrib, ClockObject, DirectionalLight,
-    NodePath, PythonTask, Vec4, loadPrcFileData,
+    AmbientLight, AntialiasAttrib, CardMaker, ClockObject,
+    DirectionalLight, NodePath, PythonTask, TransparencyAttrib, Vec4,
+    loadPrcFileData,
 )
 
 from ..errors import GraphicsError
@@ -17,7 +18,9 @@ from ..show import Settings, ShowData
 from .camera import CameraRig
 from .controls import Controls
 from .drones import DroneView
+from .effects import BlastPool, Impact, Ripple, Wreck
 from .network import Network
+from .tags import thin_out
 
 HAZE = Vec4(0.075, 0.06, 0.16, 1)
 
@@ -72,11 +75,31 @@ class ShowWindow(ShowBase):
         self.drones = {
             number: DroneView(self.render, path, self.palette.drone(number))
             for number, path in self.data.timeline.paths.items()}
+        self._build_effects()
         self.selected: int | None = None
         self.ridden = 0
         self._pointer: tuple[float, float] | None = None
         self._controls = Controls(self)
         self._task = self.taskMgr.add(self._every_frame, "show-frame")
+
+    def _build_effects(self) -> None:
+        """Prepare explosions, wrecks, ripples and the flash."""
+        timeline, pads = self.data.timeline, self.data.layout.pads
+        self.impact = Impact(self.settings.reduced_effects)
+        self.blasts = BlastPool(self.render, timeline)
+        self.wrecks = {
+            number: Wreck(self.render, path, path.blast_time)
+            for number, path in timeline.paths.items()
+            if path.blast_time is not None}
+        self.ripples = {
+            number: Ripple(self.render, path, pads,
+                           self.palette.drone(number))
+            for number, path in timeline.paths.items()}
+        card = CardMaker("flash")
+        card.setFrameFullscreenQuad()
+        self._flash: NodePath = self.render2d.attachNewNode(card.generate())
+        self._flash.setTransparency(TransparencyAttrib.MAlpha)
+        self._flash.hide()
 
     def _build_lights(self) -> None:
         """Add moonlight and a warm glow from the city."""
@@ -179,20 +202,52 @@ class ShowWindow(ShowBase):
         """Pose every drone for the current moment."""
         time, pads = self.player.time, self.data.layout.pads
         for number, view in self.drones.items():
-            unit = self.rig.unit_at(view.path.position(time))
-            view.update(time, clock, self.rig.flat, unit,
-                        number == self.selected)
+            view.update(time, clock, self.rig, number == self.selected)
             view.place_ring(pads, time)
+
+    def _draw_effects(self, clock: float) -> None:
+        """Show explosions, wrecks and ripples for the current moment."""
+        time = self.player.time
+        self.blasts.update(time, self.rig)
+        for wreck in self.wrecks.values():
+            wreck.update(time, clock, self.rig)
+        for ripple in self.ripples.values():
+            ripple.update(time)
+        thin_out([view.tag for view in self.drones.values()]
+                 + [wreck.tag for wreck in self.wrecks.values()], self.rig)
+
+    def _feel(self, before: float, after: float, seconds: float) -> None:
+        """React to the events that were just played."""
+        self.impact.update(seconds)
+        for event in self.data.timeline.events:
+            if before <= event.time < after:
+                if event.name == "boom":
+                    self.impact.hit(1.0)
+                elif event.name == "deliver":
+                    self.impact.hit(0.22)
+
+    def _jolt(self, clock: float) -> None:
+        """Shake the camera and light up the screen."""
+        self.rig.rattle(self.impact.shake, clock)
+        if self.impact.glare > 0:
+            self._flash.show()
+            self._flash.setColor(1, 0.85, 0.7, self.impact.glare)
+        else:
+            self._flash.hide()
 
     def _every_frame(self, task: Task.Task) -> int:
         """Advance the show and redraw it."""
         seconds = self.clock.getDt()
-        self.player.advance(seconds)
+        self._feel(*self.player.advance(seconds), seconds)
         self._controls.update(seconds)
         clock = self.clock.getFrameTime()
         self._draw_drones(clock)
         self.rig.update(seconds, self._ride_target())
         self.network.update(clock, self.rig.flat)
-        self.network.arrange_labels(self.rig, self._pointer)
+        self._draw_effects(clock)
+        self.network.arrange_labels(self.rig, self._pointer, [
+            box for wreck in self.wrecks.values() if wreck.tag.shown
+            and (box := wreck.tag.box(self.rig))])
+        self._jolt(clock)
         again: int = Task.cont
         return again

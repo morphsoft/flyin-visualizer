@@ -3,17 +3,24 @@
 import math
 
 from panda3d.core import (
-    ColorBlendAttrib, NodePath, TextNode, TransparencyAttrib, Vec3, Vec4,
+    ColorBlendAttrib, NodePath, Vec3, Vec4,
 )
 
 from ..layout import PAD_RADIUS, Point
-from ..palette import Color
+from ..palette import FAILURE, Color
 from ..timeline import SAMPLES_PER_TURN, DronePath
+from .camera import CameraRig
 from .lines import TimedLine
 from .mesh import WHITE, Mesh, paint
+from .tags import Tag
 
 DARK = Vec4(0.16, 0.18, 0.25, 1)
 STEEL = Vec4(0.5, 0.54, 0.64, 1)
+
+
+def apparent_size(rig: CameraRig, where: Point) -> float:
+    """Return how much to enlarge something so it is seen from afar."""
+    return min(max(1.0, rig.unit_at(where) * 0.04), 2.2 + rig.flat)
 
 
 class HeadingTrack:
@@ -70,14 +77,24 @@ class DroneView:
         reach = PAD_RADIUS + 0.45 + path.drone % 3 * 0.3
         self.ring = self._build_ring(parent, reach)
         self._halo = self._build_ring(self.node, 1.5)
-        self.tag = self._build_tag(parent)
+        self.tag = Tag(parent, f"D{path.drone}", color)
 
-    def update(self, time: float, clock: float, flat: float, unit: float,
+    def update(self, time: float, clock: float, rig: CameraRig,
                selected: bool) -> None:
-        """Pose everything. Unit is the half screen height in the world."""
+        """Pose everything for one moment."""
         here = self.path.position(time)
-        size = min(max(1.0, unit * 0.04), 2.2 + flat)
+        size, flat = apparent_size(rig, here), rig.flat
         self._pose(time, clock, here, size)
+        worry = self._worry(time)
+        if worry:
+            self._panic(clock, worry)
+        else:
+            self.node.setColorScale(WHITE)
+        gone = worry is not None and worry >= 1
+        if gone:
+            self.node.hide()
+        else:
+            self.node.show()
         flying = self.path.next_stop(time)
         shown = max(flat, 0.8 if selected else 0.0)
         self._trail.update(time, time, clock, 1.0, False)
@@ -94,22 +111,35 @@ class DroneView:
             self.ring.setColorScale(WHITE * shown)
         else:
             self.ring.hide()
-        if shown > 0.03:
-            self.tag.show()
-            scale = unit * (0.055 if selected else 0.042)
-            rise = size * 1.2 + scale * 0.2
-            self.tag.setPos(Vec3(*here) + Vec3(
-                0, rise * flat, rise * (1 - flat) + 1))
-            self.tag.setScale(scale)
-            self.tag.setAlphaScale(shown)
-        else:
+        self.tag.recolor(FAILURE if worry else self._color)
+        if gone or (shown <= 0.03 and not worry):
             self.tag.hide()
+        else:
+            self.tag.show(here, size, rig,
+                          4 if selected else 2 if worry else
+                          1 if flying else 0, 1.0 if worry else shown)
 
     def place_ring(self, pads: dict[str, Point], time: float) -> None:
         """Put the destination ring around the next stop."""
         stop = self.path.next_stop(time)
         if stop:
             self.ring.setPos(Vec3(*pads[stop]))
+
+    def _worry(self, time: float) -> float | None:
+        """Return how close the end is, from 0 to 1, or None if safe."""
+        blast, panic = self.path.blast_time, self.path.panic_time
+        if blast is None or panic is None or time < panic:
+            return None
+        return min((time - panic) / max(blast - panic, 0.01), 1.0)
+
+    def _panic(self, clock: float, worry: float) -> None:
+        """Shiver and blink red."""
+        self.node.setPos(self.node.getPos() + Vec3(
+            math.sin(clock * 61), math.sin(clock * 53),
+            math.sin(clock * 47)) * (0.22 * worry))
+        self.node.setR(math.sin(clock * 23) * 30 * worry)
+        self.node.setColorScale(
+            Vec4(1, 0.15, 0.15, 1) if math.sin(clock * 16) > 0 else WHITE)
 
     def _pose(self, time: float, clock: float, here: Point,
               size: float) -> None:
@@ -162,21 +192,3 @@ class DroneView:
         ring.setDepthWrite(False)
         ring.setBin("fixed", 3)
         return ring
-
-    def _build_tag(self, parent: NodePath) -> NodePath:
-        """Write the drone's name."""
-        text = TextNode("tag")
-        text.setText(f"D{self.path.drone}")
-        text.setAlign(TextNode.ACenter)
-        text.setTextColor(paint(self._color))
-        text.setShadow(0.06, 0.06)
-        text.setShadowColor(0, 0, 0, 0.9)
-        tag: NodePath = parent.attachNewNode(text)
-        tag.setBillboardPointEye()
-        tag.setLightOff()
-        tag.setFogOff()
-        tag.setTransparency(TransparencyAttrib.MAlpha)
-        tag.setBin("fixed", 11)
-        tag.setDepthTest(False)
-        tag.setDepthWrite(False)
-        return tag

@@ -153,6 +153,17 @@ class CameraRig:
         self._view = self._wanted()
         self._apply()
 
+    def rattle(self, strength: float, clock: float) -> None:
+        """Shake the current shot; the next update undoes it."""
+        if strength <= 0:
+            return
+        camera, force = self._base.camera, strength ** 2
+        size = force * self._view.width * 0.03
+        camera.setPos(camera, Vec3(
+            math.sin(clock * 71) + math.sin(clock * 43), 0,
+            math.sin(clock * 67) + math.sin(clock * 37)) * size)
+        camera.setR(math.sin(clock * 59) * 2.5 * force)
+
     # ------------------------------------------------------------- the math
 
     def _wanted(self) -> View:

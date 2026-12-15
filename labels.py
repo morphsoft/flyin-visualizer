@@ -21,10 +21,14 @@ class LabelBox:
                 and self.bottom < other.top and other.bottom < self.top)
 
 
-def pick_labels(boxes: Sequence[LabelBox]) -> set[str]:
-    """Return the names to show: the most important ones that fit."""
+def pick_labels(boxes: Sequence[LabelBox],
+                taken: Sequence[LabelBox] = ()) -> set[str]:
+    """Return the names to show: the most important ones that fit.
+
+    Taken boxes are already on screen and always win.
+    """
     chosen: list[LabelBox] = []
     for box in sorted(boxes, key=lambda box: -box.priority):
-        if not any(box.overlaps(other) for other in chosen):
+        if not any(box.overlaps(other) for other in (*taken, *chosen)):
             chosen.append(box)
     return {box.name for box in chosen}
