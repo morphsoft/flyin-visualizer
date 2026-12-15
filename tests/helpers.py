@@ -2,12 +2,16 @@
 
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol
 
 from ..layout import Layout
 from ..mapfile import MapParser, ZoneMap
 from ..output import OutputParser
 from ..referee import Referee, Verdict
 from ..timeline import Timeline
+
+if TYPE_CHECKING:
+    from ..scene.window import ShowWindow
 
 PACKAGE = Path(__file__).resolve().parent.parent
 MAPS = sorted(PACKAGE.parent.glob("fly_on_engine/sources/maps/*/*.txt"))
@@ -64,3 +68,18 @@ def timeline(
     """Build the timeline of an output on a map."""
     zones = zones_of(text, drones)
     return Timeline(zones, Layout(zones), judge(output, drones, text))
+
+
+class OpenShow(Protocol):
+    """Opens a demo flight off-screen."""
+
+    def __call__(self, map_name: str, case: str,
+                 **settings: Any) -> "ShowWindow":
+        """Open the flight called <map_name>__<case>."""
+
+
+class OpenText(Protocol):
+    """Opens any flight off-screen."""
+
+    def __call__(self, map_text: str, output: str) -> "ShowWindow":
+        """Open a flight given as text."""
