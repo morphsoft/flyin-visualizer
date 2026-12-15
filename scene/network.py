@@ -35,6 +35,7 @@ class Network:
         self.labels: dict[str, NodePath] = {}
         self._words: dict[str, TextNode] = {}
         self.visible_labels: set[str] = set()
+        self.boxes: dict[str, LabelBox] = {}
         for zone in data.zones.zones.values():
             self._build_pad(zone, data.layout.pads[zone.name])
         self._build_links()
@@ -65,14 +66,20 @@ class Network:
                 continue
             words = self._words[name]
             wide, tall = scale / (unit * aspect), scale / unit
-            boxes.append(LabelBox(
+            box = LabelBox(
                 name, spot[0] + words.getLeft() * wide,
                 spot[0] + words.getRight() * wide,
                 spot[1] + words.getBottom() * tall,
                 spot[1] + words.getTop() * tall,
                 3 if name == pointed else
-                2 if name in (zones.start, zones.end) else 1))
+                2 if name in (zones.start, zones.end) else 1)
+            slide = rig.slide(box)
+            if slide:
+                label.setPos(label.getPos() + rig.sideways(slide, unit))
+            boxes.append(box.moved(slide))
         self.visible_labels = pick_labels(boxes, taken)
+        self.boxes = {box.name: box for box in boxes
+                      if box.name in self.visible_labels}
         for name, label in self.labels.items():
             if name in self.visible_labels:
                 label.show()

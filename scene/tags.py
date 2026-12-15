@@ -48,6 +48,11 @@ class Tag:
                             above.z + rise * (1 - rig.flat) + 1)
         self.priority = priority
         self.shown = True
+        box = self.box(rig)
+        slide = rig.slide(box) if box else 0.0
+        if slide:
+            step = rig.sideways(slide, rig.unit_at(self._place))
+            self._place = Point(*(Vec3(*self._place) + step))
         self._path.setPos(Vec3(*self._place))
         self._path.setScale(self._scale)
         self._path.setAlphaScale(strength)

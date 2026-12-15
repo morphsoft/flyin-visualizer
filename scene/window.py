@@ -19,6 +19,7 @@ from .camera import CameraRig
 from .controls import Controls
 from .drones import DroneView
 from .effects import BlastPool, Impact, Ripple, Wreck
+from .hud import Hud, free_areas
 from .network import Network
 from .tags import thin_out
 
@@ -71,15 +72,18 @@ class ShowWindow(ShowBase):
         self._build_lights()
         self.palette = Palette()
         self.network = Network(self.render, self.data, self.palette)
-        self.rig = CameraRig(self, self.data.layout)
+        drones = len(self.data.timeline.paths)
+        self.rig = CameraRig(self, self.data.layout,
+                             lambda aspect: free_areas(aspect, drones))
         self.drones = {
             number: DroneView(self.render, path, self.palette.drone(number))
             for number, path in self.data.timeline.paths.items()}
         self._build_effects()
         self.selected: int | None = None
         self.ridden = 0
-        self._pointer: tuple[float, float] | None = None
-        self._controls = Controls(self)
+        self.pointer: tuple[float, float] | None = None
+        self.hud = Hud(self)
+        self.controls = Controls(self)
         self._task = self.taskMgr.add(self._every_frame, "show-frame")
 
     def _build_effects(self) -> None:
@@ -135,6 +139,7 @@ class ShowWindow(ShowBase):
             self.closed = True
             if self._task:          # the task list is shared by every show
                 self.taskMgr.remove(self._task)
+                self._task = None   # it would keep this show in memory
             self.destroy()
 
     # ------------------------------------------------------------- drawing
@@ -146,7 +151,7 @@ class ShowWindow(ShowBase):
 
     def point_at(self, x: float, y: float) -> None:
         """Remember where the mouse is, from -1 to 1."""
-        self._pointer = (x, y)
+        self.pointer = (x, y)
 
     def select(self, drone: int | None) -> None:
         """Highlight one drone and its full route, or none."""
@@ -166,6 +171,31 @@ class ShowWindow(ShowBase):
             if away < nearest:
                 found, nearest = number, away
         return found
+
+    def click(self, x: float, y: float) -> None:
+        """Use the control, or select the drone, at a point on screen."""
+        if not self.hud.press(x, y):
+            self.select(self.pick(x, y))
+
+    def toggle_play(self) -> None:
+        """Pause or resume; at the end, replay."""
+        self.player.toggle()
+
+    def replay(self) -> None:
+        """Start again from the first turn."""
+        self.player.replay()
+
+    def faster(self) -> None:
+        """Speed up."""
+        self.player.faster()
+
+    def slower(self) -> None:
+        """Slow down."""
+        self.player.slower()
+
+    def toggle_view(self) -> None:
+        """Switch between 2D and 3D."""
+        self.rig.toggle_top()
 
     def next_ride(self) -> None:
         """Ride the selected drone, then each next one, then orbit."""
@@ -239,15 +269,16 @@ class ShowWindow(ShowBase):
         """Advance the show and redraw it."""
         seconds = self.clock.getDt()
         self._feel(*self.player.advance(seconds), seconds)
-        self._controls.update(seconds)
+        self.controls.update(seconds)
         clock = self.clock.getFrameTime()
         self._draw_drones(clock)
         self.rig.update(seconds, self._ride_target())
         self.network.update(clock, self.rig.flat)
         self._draw_effects(clock)
-        self.network.arrange_labels(self.rig, self._pointer, [
+        self.network.arrange_labels(self.rig, self.pointer, [
             box for wreck in self.wrecks.values() if wreck.tag.shown
             and (box := wreck.tag.box(self.rig))])
         self._jolt(clock)
+        self.hud.update()
         again: int = Task.cont
         return again

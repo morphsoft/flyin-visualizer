@@ -1,25 +1,40 @@
 """One camera that can orbit, fly up into a flat 2D view, or ride along."""
 
 import math
+from collections.abc import Callable, Sequence
 from typing import Literal, NamedTuple
 
 from direct.showbase.ShowBase import ShowBase
 from panda3d.core import NodePath, Point2, Vec3
 
+from ..labels import LabelBox
 from ..layout import Layout, Point
 
 Mode = Literal["orbit", "top", "ride"]
 WIDE, NARROW = 55.0, 6.0    # lens angles for 3D and for 2D
 
 
+class Area(NamedTuple):
+    """A part of the screen; the whole screen is -1 to 1 both ways."""
+
+    left: float
+    right: float
+    bottom: float
+    top: float
+
+
 class View(NamedTuple):
-    """A camera shot. Width is half of what is visible at the center."""
+    """A camera shot. Width is half of what is visible at the center.
+
+    The shift says where on screen the center appears, from -1 to 1.
+    """
 
     center: Vec3
     heading: float
     pitch: float
     width: float
     lens: float
+    shift: tuple[float, float] = (0.0, 0.0)
 
 
 class CameraRig:
@@ -30,13 +45,18 @@ class CameraRig:
     """
 
     _HEADINGS = (-30.0, -15.0, 15.0, 30.0, 45.0, -45.0)
-    _MARGIN = (0.9, 0.7)            # share of the screen the map may fill
     _ZOOM = (0.12, 1.6)
-    _NAME_ROOM = 6.0                # space kept above pads for their names
+    _SIDE_ROOM, _NAME_ROOM = 4.0, 7.0   # space around pads, for names
 
-    def __init__(self, base: ShowBase, layout: Layout) -> None:
-        """Start with the whole map in the orbit view."""
+    def __init__(self, base: ShowBase, layout: Layout,
+                 areas: Callable[[float], Sequence[Area]]) -> None:
+        """Start with the whole map in the orbit view.
+
+        Areas tells which parts of a window of some shape (its width
+        divided by its height) are free to show the map in.
+        """
         self._base = base
+        self._areas = areas
         self._layout = layout
         self._middle = Vec3((layout.low.x + layout.high.x) / 2,
                             (layout.low.y + layout.high.y) / 2, 8)
@@ -44,6 +64,7 @@ class CameraRig:
         self.mode: Mode = "orbit"
         self._aspect = 0.0
         self._fit = {"orbit": 1.0, "top": 1.0, "ride": 4.6}
+        self._shift = {"orbit": (0.0, 0.0), "top": (0.0, 0.0)}
         self._zooms = {"orbit": 1.0, "top": 1.0, "ride": 1.0}
         self._heading, self._pitch = 0.0, 30.0
         self._pan = Vec3(0, 0, 0)
@@ -90,6 +111,18 @@ class CameraRig:
                 - Vec3(*point)).length()
         half = math.tan(math.radians(self._view.lens / 2))
         return float(away * half / self.aspect)
+
+    @staticmethod
+    def slide(box: LabelBox) -> float:
+        """Return how far right a text must move to be on screen."""
+        edge = 0.985
+        return max(-edge - box.left, 0.0) or min(edge - box.right, 0.0)
+
+    def sideways(self, slide: float, unit: float) -> Vec3:
+        """Turn a slide on screen into a step in the world."""
+        base = self._base
+        right = base.render.getRelativeVector(base.camera, Vec3(1, 0, 0))
+        return right * (slide * unit * self.aspect)
 
     # ------------------------------------------------------------- steering
 
@@ -145,7 +178,9 @@ class CameraRig:
             now.heading + turn * blend,
             now.pitch + (goal.pitch - now.pitch) * blend,
             now.width * (goal.width / now.width) ** blend,
-            now.lens * (goal.lens / now.lens) ** blend)
+            now.lens * (goal.lens / now.lens) ** blend,
+            (now.shift[0] + (goal.shift[0] - now.shift[0]) * blend,
+             now.shift[1] + (goal.shift[1] - now.shift[1]) * blend))
         self._apply()
 
     def settle(self) -> None:
@@ -170,7 +205,8 @@ class CameraRig:
         """Describe the shot the current mode asks for."""
         width = self._fit[self.mode] * self._zooms[self.mode]
         if self.mode == "top":
-            return View(self._middle + self._pan, 0, 90, width, NARROW)
+            return View(self._middle + self._pan, 0, 90, width, NARROW,
+                        self._shift["top"])
         if self.mode == "ride" and self._target:
             node, world = self._target, self._base.render
             heading = float(node.getH(world))
@@ -179,7 +215,8 @@ class CameraRig:
             return View(Vec3(node.getPos(world)) + ahead * 2
                         + Vec3(0, 0, 0.1), heading, 7, width, WIDE)
         return View(self._middle + self._pan, self._heading, self._pitch,
-                    self._fit["orbit"] * self._zooms["orbit"], WIDE)
+                    self._fit["orbit"] * self._zooms["orbit"], WIDE,
+                    self._shift["orbit"])
 
     def _apply(self) -> None:
         """Move the real camera to the current view."""
@@ -191,45 +228,49 @@ class CameraRig:
             math.sin(p)) * away)
         base.camera.setHpr(view.heading, -view.pitch, 0)
         base.camLens.setFov(view.lens)
+        film = base.camLens.getFilmSize()
+        base.camLens.setFilmOffset(-view.shift[0] * film.x / 2,
+                                   -view.shift[1] * film.y / 2)
         base.camLens.setNearFar(
             max(0.2, away - self._reach), away + self._reach * 4)
 
     def _refit(self, choose_heading: bool = False) -> None:
         """Work out how wide each view must be to show the whole map."""
         self._aspect = self.aspect
-        self._fit["top"] = self._width_for(0, 90, NARROW)
+        self._fit["top"], self._shift["top"] = self._best_fit(0, 90, NARROW)
         if choose_heading:
             self._heading = min(self._HEADINGS, key=lambda heading:
-                                self._width_for(heading, 30, WIDE))
-        self._fit["orbit"] = self._width_for(self._heading, 30, WIDE)
+                                self._best_fit(heading, 30, WIDE)[0])
+        self._fit["orbit"], self._shift["orbit"] = self._best_fit(
+            self._heading, 30, WIDE)
 
-    def _width_for(self, heading: float, pitch: float, lens: float) -> float:
-        """Find the smallest width that keeps every pad on screen."""
-        low, high = 1.0, 20.0 * self._reach
-        for _ in range(40):
-            middle = (low + high) / 2
-            if self._shows_all(heading, pitch, lens, middle):
-                high = middle
-            else:
-                low = middle
-        return high
+    def _best_fit(self, heading: float, pitch: float,
+                  lens: float) -> tuple[float, tuple[float, float]]:
+        """Pick the free area that shows the map largest.
 
-    def _shows_all(self, heading: float, pitch: float, lens: float,
-                   width: float) -> bool:
-        """Tell whether a shot of the map's middle contains every pad."""
+        Returns the width of the shot and where on screen its center is.
+        """
+        return min(
+            (self._width_for(heading, pitch, lens, area),
+             ((area.left + area.right) / 2, (area.bottom + area.top) / 2))
+            for area in self._areas(self._aspect))
+
+    def _width_for(self, heading: float, pitch: float, lens: float,
+                   area: Area) -> float:
+        """Find the smallest width that keeps every pad inside an area."""
         h, p = math.radians(heading), math.radians(pitch)
         right = Vec3(math.cos(h), math.sin(h), 0)
         back = Vec3(math.sin(h) * math.cos(p), -math.cos(h) * math.cos(p),
                     math.sin(p))
         up = back.cross(right)
         half = math.tan(math.radians(lens / 2))
+        wide = (area.right - area.left) / 2
+        high = (area.top - area.bottom) / 2 / self._aspect
+        need = 1.0
         for pad in self._layout.pads.values():
-            for rise in (0.0, self._NAME_ROOM):
-                spot = Vec3(*pad) + up * rise - self._middle
-                depth = (width / half - spot.dot(back)) * half
-                if depth <= 0 \
-                        or abs(spot.dot(right)) + 3 > depth * self._MARGIN[0] \
-                        or abs(spot.dot(up)) + 3 \
-                        > depth / self._aspect * self._MARGIN[1]:
-                    return False
-        return True
+            spot = Vec3(*pad) - self._middle
+            nearer = spot.dot(back) * half
+            side = abs(spot.dot(right)) + self._SIDE_ROOM
+            rise = abs(spot.dot(up)) + self._NAME_ROOM
+            need = max(need, nearer + side / wide, nearer + rise / high)
+        return need

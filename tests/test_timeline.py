@@ -59,9 +59,9 @@ def test_statuses() -> None:
     assert [path.status(t) for t in (0.5, 1.5, 2.5, 3.5, 5)] == [
         "D1 s > a", "D1 a > r crossing 1/2", "D1 a > r crossing 2/2",
         "D1 waiting at r", "D1 delivered at e"]
-    assert timeline("D1-a").paths[1].status(1.1) == "D1 LOST at a"
-    assert timeline("").paths[1].status(0) == "D1 LOST at s"
-    assert timeline("D1-a\nD1-a-r").paths[1].status(2) == "D1 LOST at a-r"
+    assert timeline("D1-a").paths[1].status(9) == "D1 LOST at a"
+    assert timeline("").paths[1].status(9) == "D1 LOST at s"
+    assert timeline("D1-a\nD1-a-r").paths[1].status(9) == "D1 LOST at a-r"
 
 
 def test_events_and_messages() -> None:
@@ -74,3 +74,10 @@ def test_events_and_messages() -> None:
     assert len(bad.messages(0.5)) == 1 and bad.messages(0.1) == []
     assert [fatal for _, fatal in bad.marks] == [True]
     assert bad.marks[0][0] == pytest.approx(0.35)
+
+
+def test_stranded_drones_are_not_called_lost_before_they_explode() -> None:
+    path = timeline("D1-a", 2).paths[2]
+    assert path.blast_time is not None
+    assert path.status(path.blast_time - 0.1) == "D2 stranded at s"
+    assert path.status(path.blast_time) == "D2 LOST at s"

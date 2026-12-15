@@ -155,20 +155,33 @@ class DronePath:
         name = f"D{self.drone}"
         leg = self.leg_at(time)
         if leg is None:
-            if self.flight.fate is Fate.DELIVERED:
+            if self.is_home(time):
                 return f"{name} delivered at {self.flight.legs[-1].target}"
-            return f"{name} LOST at {self._last_place()}"
+            state = "LOST" if self.is_lost(time) else "stranded"
+            return f"{name} {state} at {self._last_place()}"
         if leg.kind is LegKind.WAIT:
-            arrived = any(landed <= time and zone == leg.target
-                          for landed, zone in self.landings)
-            if self.flight.fate is Fate.DELIVERED and arrived \
-                    and self._stays_put(int(time)):
+            if self.is_home(time):
                 return f"{name} delivered at {leg.target}"
             return f"{name} waiting at {leg.target}"
         note = {LegKind.DEPART: " crossing 1/2", LegKind.ARRIVE:
                 " crossing 2/2", LegKind.HOVER: " hovering"}
         return (f"{name} {leg.origin} > {leg.target}"
                 f"{note.get(leg.kind, '')}")
+
+    def is_home(self, time: float) -> bool:
+        """Tell whether the drone has reached the end zone for good."""
+        if self.flight.fate is not Fate.DELIVERED:
+            return False
+        leg = self.leg_at(time)
+        return leg is None or (
+            leg.kind is LegKind.WAIT
+            and any(landed <= time and zone == leg.target
+                    for landed, zone in self.landings)
+            and self._stays_put(int(time)))
+
+    def is_lost(self, time: float) -> bool:
+        """Tell whether the drone has been destroyed by now."""
+        return self.blast_time is not None and time >= self.blast_time
 
     def has_warning(self, time: float) -> bool:
         """Tell whether the drone has broken a minor rule by now."""

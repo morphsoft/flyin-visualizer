@@ -1,7 +1,7 @@
 """Chooses which zone names to show when there is no room for all."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -14,6 +14,11 @@ class LabelBox:
     bottom: float
     top: float
     priority: int
+
+    def moved(self, right: float) -> "LabelBox":
+        """Return the same box further to the right."""
+        return replace(self, left=self.left + right,
+                       right=self.right + right)
 
     def overlaps(self, other: "LabelBox") -> bool:
         """Tell whether two names would cover each other."""
