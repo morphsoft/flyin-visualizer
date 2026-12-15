@@ -5,8 +5,8 @@ from typing import Literal
 from direct.showbase.ShowBase import ShowBase
 from direct.task import Task
 from panda3d.core import (
-    AmbientLight, AntialiasAttrib, ClockObject, DirectionalLight, Vec4,
-    loadPrcFileData,
+    AmbientLight, AntialiasAttrib, ClockObject, DirectionalLight,
+    PythonTask, Vec4, loadPrcFileData,
 )
 
 from ..errors import GraphicsError
@@ -40,7 +40,7 @@ class ShowWindow(ShowBase):
         """Open the window and build the world."""
         self.closed = False
         self._leaving = False
-        self._task: Task.Task | None = None
+        self._task: PythonTask | None = None
         self.data = data
         self.settings = settings
         self.player = Player(data.timeline.length)
