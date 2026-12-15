@@ -1,0 +1,6 @@
+D1-a
+D1-a-r D2-a
+
+D1-r D2-a-r
+D1-e D2-r
+D2-e

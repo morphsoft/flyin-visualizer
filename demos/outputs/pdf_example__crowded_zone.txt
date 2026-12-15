@@ -1,0 +1,6 @@
+D1-corridorA D3-hub-roof1
+D2-corridorA D3-roof1 D4-hub-roof1
+D1-tunnelB D2-tunnelB D3-roof2 D4-roof1 D5-hub-roof1
+D1-goal D3-goal D4-roof2 D5-roof1
+D4-goal D5-roof2
+D5-goal

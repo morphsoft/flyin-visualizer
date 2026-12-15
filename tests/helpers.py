@@ -11,6 +11,10 @@ from ..timeline import Timeline
 
 PACKAGE = Path(__file__).resolve().parent.parent
 MAPS = sorted(PACKAGE.parent.glob("fly_on_engine/sources/maps/*/*.txt"))
+DEMO_MAPS = PACKAGE / "demos" / "maps"
+DEMO_OUTPUTS = PACKAGE / "demos" / "outputs"
+DEMOS = [(DEMO_MAPS / f"{path.stem.split('__')[0]}.txt", path)
+         for path in sorted(DEMO_OUTPUTS.glob("*.txt"))]
 
 PDF_MAP = """nb_drones: 5
 
