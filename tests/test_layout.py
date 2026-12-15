@@ -58,4 +58,5 @@ def test_zones_on_the_same_spot_fan_out() -> None:
 
 def test_two_shared_spots_side_by_side_never_touch() -> None:
     layout = layout_of((0, 0), (0, 0), (1, 0), (1, 0))
-    assert len({pad[:2] for pad in layout.pads.values()}) == 4
+    assert closest(layout) == pytest.approx(12.0)
+    assert layout.high.x - layout.low.x < 200

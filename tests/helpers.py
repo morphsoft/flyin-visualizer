@@ -3,9 +3,11 @@
 import re
 from pathlib import Path
 
+from ..layout import Layout
 from ..mapfile import MapParser, ZoneMap
 from ..output import OutputParser
 from ..referee import Referee, Verdict
+from ..timeline import Timeline
 
 PACKAGE = Path(__file__).resolve().parent.parent
 MAPS = sorted(PACKAGE.parent.glob("fly_on_engine/sources/maps/*/*.txt"))
@@ -51,3 +53,10 @@ def judge(output: str, drones: int = 1, text: str = LINE_MAP) -> Verdict:
     """Judge an output on a map."""
     log = OutputParser().parse(output)
     return Referee(zones_of(text, drones), log).judge()
+
+
+def timeline(
+        output: str, drones: int = 1, text: str = LINE_MAP) -> Timeline:
+    """Build the timeline of an output on a map."""
+    zones = zones_of(text, drones)
+    return Timeline(zones, Layout(zones), judge(output, drones, text))
