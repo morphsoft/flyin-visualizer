@@ -17,6 +17,7 @@ class Controls:
         self._grip: tuple[float, float] | None = None
         show.accept("escape", show.userExit)
         show.accept("v", show.rig.toggle_top)
+        show.accept("c", show.next_ride)
         show.accept("wheel_up", show.rig.zoom, [0.9])
         show.accept("wheel_down", show.rig.zoom, [1 / 0.9])
 

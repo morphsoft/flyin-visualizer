@@ -1,12 +1,13 @@
 """The show window: opens, plays and closes without harming the host."""
 
+import math
 from typing import Literal
 
 from direct.showbase.ShowBase import ShowBase
 from direct.task import Task
 from panda3d.core import (
     AmbientLight, AntialiasAttrib, ClockObject, DirectionalLight,
-    PythonTask, Vec4, loadPrcFileData,
+    NodePath, PythonTask, Vec4, loadPrcFileData,
 )
 
 from ..errors import GraphicsError
@@ -15,6 +16,7 @@ from ..player import Player
 from ..show import Settings, ShowData
 from .camera import CameraRig
 from .controls import Controls
+from .drones import DroneView
 from .network import Network
 
 HAZE = Vec4(0.075, 0.06, 0.16, 1)
@@ -67,6 +69,11 @@ class ShowWindow(ShowBase):
         self.palette = Palette()
         self.network = Network(self.render, self.data, self.palette)
         self.rig = CameraRig(self, self.data.layout)
+        self.drones = {
+            number: DroneView(self.render, path, self.palette.drone(number))
+            for number, path in self.data.timeline.paths.items()}
+        self.selected: int | None = None
+        self.ridden = 0
         self._pointer: tuple[float, float] | None = None
         self._controls = Controls(self)
         self._task = self.taskMgr.add(self._every_frame, "show-frame")
@@ -118,6 +125,36 @@ class ShowWindow(ShowBase):
         """Remember where the mouse is, from -1 to 1."""
         self._pointer = (x, y)
 
+    def select(self, drone: int | None) -> None:
+        """Highlight one drone and its full route, or none."""
+        self.selected = drone
+
+    def pick(self, x: float, y: float) -> int | None:
+        """Return the drone nearest to a point on screen, if any is close."""
+        found, nearest = None, 0.06
+        for number, view in self.drones.items():
+            blast = view.path.blast_time
+            if blast is not None and self.player.time >= blast:
+                continue
+            spot = self.rig.on_screen(view.path.position(self.player.time))
+            if spot is None:
+                continue
+            away = math.hypot((spot[0] - x) * self.rig.aspect, spot[1] - y)
+            if away < nearest:
+                found, nearest = number, away
+        return found
+
+    def next_ride(self) -> None:
+        """Ride the selected drone, then each next one, then orbit."""
+        numbers = list(self.drones)
+        if self.rig.mode != "ride":
+            self.ridden = self.selected or numbers[0]
+            self.rig.ride()
+        elif self.ridden == numbers[-1]:
+            self.rig.orbit()
+        else:
+            self.ridden = numbers[numbers.index(self.ridden) + 1]
+
     def show_at(self, time: float) -> None:
         """Pause on one moment and draw it."""
         self.player.playing = False
@@ -133,13 +170,29 @@ class ShowWindow(ShowBase):
         self.clock.setDt(pace)
         self.clock.setMode(mode)
 
+    def _ride_target(self) -> NodePath | None:
+        """Return the drone being ridden."""
+        view = self.drones.get(self.ridden)
+        return view.node if view else None
+
+    def _draw_drones(self, clock: float) -> None:
+        """Pose every drone for the current moment."""
+        time, pads = self.player.time, self.data.layout.pads
+        for number, view in self.drones.items():
+            unit = self.rig.unit_at(view.path.position(time))
+            view.update(time, clock, self.rig.flat, unit,
+                        number == self.selected)
+            view.place_ring(pads, time)
+
     def _every_frame(self, task: Task.Task) -> int:
         """Advance the show and redraw it."""
         seconds = self.clock.getDt()
         self.player.advance(seconds)
         self._controls.update(seconds)
-        self.rig.update(seconds, None)
-        self.network.update(self.clock.getFrameTime(), self.rig.flat)
+        clock = self.clock.getFrameTime()
+        self._draw_drones(clock)
+        self.rig.update(seconds, self._ride_target())
+        self.network.update(clock, self.rig.flat)
         self.network.arrange_labels(self.rig, self._pointer)
         again: int = Task.cont
         return again
