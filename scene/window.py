@@ -4,11 +4,16 @@ from typing import Literal
 
 from direct.showbase.ShowBase import ShowBase
 from direct.task import Task
-from panda3d.core import ClockObject, Vec4, loadPrcFileData
+from panda3d.core import (
+    AmbientLight, AntialiasAttrib, ClockObject, DirectionalLight, Vec4,
+    loadPrcFileData,
+)
 
 from ..errors import GraphicsError
+from ..palette import Palette
 from ..player import Player
 from ..show import Settings, ShowData
+from .network import Network
 
 HAZE = Vec4(0.075, 0.06, 0.16, 1)
 
@@ -54,8 +59,26 @@ class ShowWindow(ShowBase):
         """Create everything the show needs."""
         self.disableMouse()
         self.setBackgroundColor(HAZE)
+        self.render.setAntialias(AntialiasAttrib.MMultisample)
+        self._build_lights()
+        self.palette = Palette()
+        self.network = Network(self.render, self.data, self.palette)
         self.accept("escape", self.userExit)
         self.taskMgr.add(self._every_frame, "show-frame")
+
+    def _build_lights(self) -> None:
+        """Add moonlight and a warm glow from the city."""
+        ambient = AmbientLight("ambient")
+        ambient.setColor(Vec4(0.20, 0.22, 0.36, 1))
+        self.render.setLight(self.render.attachNewNode(ambient))
+        for color, heading, pitch in (
+                (Vec4(0.55, 0.65, 0.95, 1), -40, -50),
+                (Vec4(0.45, 0.22, 0.30, 1), 130, -15)):
+            light = DirectionalLight("light")
+            light.setColor(color)
+            path = self.render.attachNewNode(light)
+            path.setHpr(heading, pitch, 0)
+            self.render.setLight(path)
 
     # ---------------------------------------------------------- life cycle
 
@@ -102,5 +125,6 @@ class ShowWindow(ShowBase):
     def _every_frame(self, task: Task.Task) -> int:
         """Advance the show and redraw it."""
         self.player.advance(self.clock.getDt())
+        self.network.update(self.clock.getFrameTime(), 0.0)
         again: int = Task.cont
         return again
