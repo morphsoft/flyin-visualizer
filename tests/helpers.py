@@ -1,6 +1,11 @@
 """Shared maps and shortcuts for the tests."""
 
+import re
 from pathlib import Path
+
+from ..mapfile import MapParser, ZoneMap
+from ..output import OutputParser
+from ..referee import Referee, Verdict
 
 PACKAGE = Path(__file__).resolve().parent.parent
 MAPS = sorted(PACKAGE.parent.glob("fly_on_engine/sources/maps/*/*.txt"))
@@ -33,3 +38,16 @@ connection: a-r
 connection: r-e
 connection: s-x
 """
+
+
+def zones_of(text: str = LINE_MAP, drones: int | None = None) -> ZoneMap:
+    """Read a map, optionally with another number of drones."""
+    if drones is not None:
+        text = re.sub(r"nb_drones: \d+", f"nb_drones: {drones}", text)
+    return MapParser().parse_text(text)
+
+
+def judge(output: str, drones: int = 1, text: str = LINE_MAP) -> Verdict:
+    """Judge an output on a map."""
+    log = OutputParser().parse(output)
+    return Referee(zones_of(text, drones), log).judge()
