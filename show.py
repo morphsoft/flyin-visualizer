@@ -36,7 +36,7 @@ class ShowData:
     def prepare(
             cls, zones: ZoneMap, output: str | Sequence[str]) -> "ShowData":
         """Read, judge and time a simulation output."""
-        log = OutputParser().parse(output)
+        log = OutputParser(zones.zones).parse(output)
         layout = Layout(zones)
         verdict = Referee(zones, log).judge()
         return cls(zones, layout, verdict,

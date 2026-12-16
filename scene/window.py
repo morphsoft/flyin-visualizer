@@ -10,7 +10,7 @@ from zlib import crc32
 from direct.showbase.ShowBase import ShowBase
 from direct.task import Task
 from panda3d.core import (
-    AmbientLight, AntialiasAttrib, CardMaker, ClockObject,
+    AmbientLight, AntialiasAttrib, CardMaker, ClockObject, ColorWriteAttrib,
     DirectionalLight, NodePath, PythonTask, TransparencyAttrib, Vec4,
     loadPrcFileData,
 )
@@ -22,7 +22,7 @@ from ..show import Settings, ShowData
 from .camera import CameraRig
 from .city import HAZE, City, Sky
 from .controls import Controls
-from .drones import DroneView
+from .drones import DroneView, apparent_size
 from .effects import BlastPool, Impact, Ripple, Wreck
 from .glow import Glow
 from .hud import Hud, free_areas
@@ -46,6 +46,7 @@ class ShowWindow(ShowBase):
     """One show, from opening the window to closing it."""
 
     _JOLTS = {"boom": 1.0, "deliver": 0.22}
+    _LONGEST_FRAME = 0.1    # seconds of show that one frame may play
     _CHORUS = 3         # how often one sound may start in the same frame
 
     def __init__(self, data: ShowData, settings: Settings,
@@ -78,6 +79,11 @@ class ShowWindow(ShowBase):
         self.disableMouse()
         self.setBackgroundColor(HAZE)
         self.render.setAntialias(AntialiasAttrib.MMultisample)
+        for world in (self.render, self.render2d):
+            # some desktops show a window through where its alpha is low
+            world.setAttrib(ColorWriteAttrib.make(
+                ColorWriteAttrib.CRed | ColorWriteAttrib.CGreen
+                | ColorWriteAttrib.CBlue))
         self._build_lights()
         self.stage: NodePath = self.render.attachNewNode("stage")
         self.palette = Palette()
@@ -199,15 +205,19 @@ class ShowWindow(ShowBase):
 
     def pick(self, x: float, y: float) -> int | None:
         """Return the drone nearest to a point on screen, if any is close."""
-        found, nearest = None, 0.06
+        found, nearest = None, 1.0
         for number, view in self.drones.items():
             blast = view.path.blast_time
             if blast is not None and self.player.time >= blast:
                 continue
-            spot = self.rig.on_screen(view.path.position(self.player.time))
+            place = view.path.position(self.player.time)
+            spot = self.rig.on_screen(place)
             if spot is None:
                 continue
-            away = math.hypot((spot[0] - x) * self.rig.aspect, spot[1] - y)
+            reach = max(0.06, 1.3 * apparent_size(self.rig, place)
+                        / self.rig.unit_at(place))
+            away = math.hypot((spot[0] - x) * self.rig.aspect,
+                              spot[1] - y) / reach
             if away < nearest:
                 found, nearest = number, away
         return found
@@ -280,6 +290,17 @@ class ShowWindow(ShowBase):
             view.update(time, clock, self.rig, number == self.selected)
             view.place_ring(pads, time)
 
+    def _clear_the_lens(self) -> None:
+        """Shrink drones that are about to fly through the camera."""
+        for number, view in self.drones.items():
+            if self.rig.mode == "ride" and number == self.ridden:
+                continue
+            away = view.node.getPos(self.camera).length()
+            if away < 3:
+                view.node.hide()
+            elif away < 7:
+                view.node.setScale(view.node.getScale() * ((away - 3) / 4))
+
     def _draw_background(self, clock: float) -> None:
         """Animate the city, and simplify it on slow computers."""
         now = perf_counter()
@@ -331,12 +352,14 @@ class ShowWindow(ShowBase):
 
     def _every_frame(self, task: Task.Task) -> int:
         """Advance the show and redraw it."""
-        seconds = self.clock.getDt()
+        # the clock also counts building the scene and the host's own work
+        seconds = min(self.clock.getDt(), self._LONGEST_FRAME)
         self._feel(*self.player.advance(seconds), seconds)
         self.controls.update(seconds)
         clock = self.clock.getFrameTime()
         self._draw_drones(clock)
         self.rig.update(seconds, self._ride_target())
+        self._clear_the_lens()
         self.network.update(clock, self.rig.flat)
         self._draw_background(clock)
         self._draw_effects(clock)

@@ -49,3 +49,15 @@ def test_speed_watch_fires_once_and_ignores_hiccups() -> None:
     assert not any(fast.feed(1 / 60) for _ in range(900))
     hiccup = SpeedWatch()
     assert not any(hiccup.feed(s) for s in [2.0] + [1 / 60] * 600)
+
+
+def test_speed_watch_catches_the_slowest_computers() -> None:
+    watch = SpeedWatch()
+    assert any(watch.feed(1.0) for _ in range(8))
+
+
+def test_speed_watch_forgives_separate_stalls() -> None:
+    watch = SpeedWatch()
+    for _ in range(4):
+        assert not watch.feed(2.0)
+        assert not any(watch.feed(1 / 60) for _ in range(60))

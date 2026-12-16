@@ -67,18 +67,25 @@ class SpeedWatch:
 
     _WARM_UP, _WINDOW = 1.0, 3.0    # seconds
     _SLOWEST = 29.0                 # frames per second; spares 30 Hz screens
-    _HICCUP = 0.5                   # a longer frame is not the computer's pace
+    _HICCUP = 0.5                   # a longer frame may be a lone stall
+    _STALLS = 3                     # this many in a row are no accident
 
     def __init__(self) -> None:
         """Start watching."""
         self._seconds = 0.0
         self._frames = 0
+        self._stalls = 0
         self._done = False
 
     def feed(self, seconds: float) -> bool:
         """Count one frame; return True when the computer proves slow."""
-        if self._done or seconds > self._HICCUP:
+        if self._done:
             return False
+        if seconds > self._HICCUP:
+            self._stalls += 1
+            self._done = self._stalls >= self._STALLS
+            return self._done
+        self._stalls = 0
         self._seconds += seconds
         if self._seconds <= self._WARM_UP:
             return False

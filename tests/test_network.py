@@ -2,6 +2,7 @@
 
 from panda3d.core import NodePath, TextNode
 
+from ..layout import Point
 from .helpers import LINE_MAP, OpenShow, OpenText
 
 
@@ -36,3 +37,18 @@ def label_text(label: NodePath) -> str:
     node = label.node()
     assert isinstance(node, TextNode)
     return str(node.getText())
+
+
+def test_names_keep_their_size_while_riding(open_show: OpenShow) -> None:
+    show = open_show("02_capacity_hell", "success")
+    show.select(1)
+    show.messenger.send("c")
+    for step in range(30):
+        show.show_at(step / 4)
+        show.rig.settle()
+        show.step()
+        for name in show.network.visible_labels:
+            label = show.network.labels[name]
+            place = label.getPos(show.render)
+            unit = show.rig.unit_at(Point(place.x, place.y, place.z))
+            assert 0.03 < label.getScale().x / unit < 0.05, (step, name)

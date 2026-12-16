@@ -59,9 +59,12 @@ class Network:
             scale = unit * self._TEXT_SIZE
             drop = (PAD_RADIUS + scale * 1.1) * flat
             rise = (3.2 + scale * 0.6) * (1 - flat) + 2 * flat
+            place = Point(pad.x, pad.y - drop, pad.z + rise)
+            unit = rig.unit_at(place)   # it can be much nearer than its pad
+            scale = unit * self._TEXT_SIZE
             label.setPos(0, -drop, rise)
             label.setScale(scale)
-            spot = rig.on_screen(Point(pad.x, pad.y - drop, pad.z + rise))
+            spot = rig.on_screen(place)
             if spot is None:
                 continue
             words = self._words[name]

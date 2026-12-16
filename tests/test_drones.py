@@ -2,8 +2,9 @@
 
 import math
 
-from panda3d.core import GeomNode
+from panda3d.core import GeomNode, Vec3
 
+from ..layout import Point
 from ..scene.window import ShowWindow
 from .helpers import OpenShow
 
@@ -67,3 +68,33 @@ def test_delivered_and_waiting_drones_have_no_destination_ring(
     show.show_at(0.5)
     assert not show.drones[1].ring.isHidden()   # flying
     assert show.drones[2].ring.isHidden()       # never moves
+
+
+def test_clicking_any_part_of_a_close_drone_selects_it(
+        open_show: OpenShow) -> None:
+    show = open_show("pdf_example", "pdf_sample")
+    show.select(2)
+    show.messenger.send("c")
+    show.show_at(0.5)
+    show.rig.settle()
+    show.step()
+    rotor = show.render.getRelativePoint(
+        show.drones[2].node, Vec3(0.6, 0.6, 0.12))
+    spot = show.rig.on_screen(Point(rotor.x, rotor.y, rotor.z))
+    assert spot and show.pick(*spot) == 2
+
+
+def test_no_drone_fills_the_screen_while_riding(open_show: OpenShow) -> None:
+    show = open_show("02_capacity_hell", "success")
+    show.select(1)
+    show.messenger.send("c")
+    for step in range(120):
+        show.show_at(step / 8)
+        show.rig.settle()
+        show.step()
+        for number, view in show.drones.items():
+            if number == show.ridden or view.node.isHidden():
+                continue
+            away = view.node.getPos(show.camera).length()
+            assert view.node.getScale().x < away / 4, (step / 8, number)
+    assert not show.drones[1].node.isHidden()

@@ -1,7 +1,7 @@
 """Reads the finished output of any Fly-in simulation."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 
@@ -25,7 +25,12 @@ class OutputParser:
     """Finds the moves, however the host project decorates them."""
 
     _COLOR_CODE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-    _MOVE = re.compile(r"D(\d+)-(\S+)")
+    _MOVE = re.compile(r"(?<![\w-])D(\d+)-(?=\S)")
+    _DECORATION = re.compile(r"[^\w-]+(?:D\d+-.*)?")
+
+    def __init__(self, names: Collection[str] = ()) -> None:
+        """Remember the map's zone names, to tell them from decoration."""
+        self._names = names
 
     def parse(self, output: str | Sequence[str]) -> FlightLog:
         """Read one string with line breaks, or a sequence of lines."""
@@ -47,6 +52,27 @@ class OutputParser:
         return FlightLog(tuple(turns), tuple(notes))
 
     def _moves(self, line: str) -> tuple[Move, ...]:
-        """Return every word of the line that is a move."""
-        found = (self._MOVE.fullmatch(word) for word in line.split())
-        return tuple(Move(int(m[1]), m[2]) for m in found if m)
+        """Return every move of the line."""
+        moves = []
+        for word in line.split():
+            found = self._MOVE.search(word)
+            while found:
+                target = self._target(word[found.end():])
+                moves.append(Move(int(found[1]), target))
+                found = self._MOVE.search(word, found.end() + len(target))
+        return tuple(moves)
+
+    def _target(self, text: str) -> str:
+        """Cut decoration off a name, but only if that makes it known."""
+        for end in range(len(text), 0, -1):
+            if self._is_known(text[:end]) and (
+                    end == len(text)
+                    or self._DECORATION.fullmatch(text, end)):
+                return text[:end]
+        return text
+
+    def _is_known(self, name: str) -> bool:
+        """Tell whether a name is a zone, or two zones with a dash."""
+        return name in self._names or (
+            name.count("-") == 1
+            and all(part in self._names for part in name.split("-")))
