@@ -9,12 +9,14 @@ It works with any Fly-in project and needs nothing from your code.
 
 ## Install
 
-1. Copy this `visual_engine` folder next to your project's own folders.
-2. Install Panda3D. Python 3.10 or newer is needed.
+In your project's main folder, with Python 3.10 or newer:
 
 ```
+git clone https://github.com/morphsoft/flyin-visualizer.git visual_engine
 pip install panda3d
 ```
+
+The folder must be called `visual_engine`. Copying it by hand works too.
 
 ## Use it from your code
 
