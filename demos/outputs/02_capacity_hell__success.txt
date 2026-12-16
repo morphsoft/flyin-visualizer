@@ -1,0 +1,16 @@
+D1-gate3 D5-gate2
+D1-waiting_area3 D2-gate3 D5-waiting_area2 D6-gate2
+D1-convergence D2-waiting_area3 D3-gate3 D5-priority_bypass2 D6-waiting_area2
+D1-final_bottleneck D2-convergence D3-waiting_area3 D4-gate3 D5-convergence D6-priority_bypass2
+D1-goal D2-final_bottleneck D3-convergence D4-waiting_area3 D5-convergence-restricted_tunnel3 D6-convergence D8-gate3
+D2-goal D3-final_bottleneck D4-convergence D5-restricted_tunnel3 D6-convergence-restricted_tunnel3 D8-gate3-restricted_tunnel1 D9-gate3 D10-gate2
+D3-goal D4-final_bottleneck D5-convergence D6-restricted_tunnel3 D7-gate3 D8-restricted_tunnel1 D9-waiting_area3 D10-waiting_area2
+D4-goal D5-final_bottleneck D6-convergence D7-waiting_area3 D8-gate3 D9-convergence D10-priority_bypass2
+D5-goal D6-final_bottleneck D7-convergence D8-waiting_area3 D9-convergence-restricted_tunnel3 D10-convergence D12-gate3
+D6-goal D7-final_bottleneck D8-convergence D9-restricted_tunnel3 D10-convergence-restricted_tunnel3 D12-gate3-restricted_tunnel1
+D7-goal D8-final_bottleneck D9-convergence D10-restricted_tunnel3 D11-gate3 D12-restricted_tunnel1
+D8-goal D9-final_bottleneck D10-convergence D11-waiting_area3 D12-gate3
+D9-goal D10-final_bottleneck D11-convergence D12-waiting_area3
+D10-goal D11-final_bottleneck D12-convergence
+D11-goal D12-final_bottleneck
+D12-goal
