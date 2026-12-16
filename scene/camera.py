@@ -93,6 +93,11 @@ class CameraRig:
         return self._view.width
 
     @property
+    def distance(self) -> float:
+        """Return how far the camera is from the point it looks at."""
+        return self._view.width / math.tan(math.radians(self._view.lens / 2))
+
+    @property
     def aspect(self) -> float:
         """Return the window's width divided by its height."""
         return float(self._base.getAspectRatio())
@@ -221,7 +226,7 @@ class CameraRig:
     def _apply(self) -> None:
         """Move the real camera to the current view."""
         base, view = self._base, self._view
-        away = view.width / math.tan(math.radians(view.lens / 2))
+        away = self.distance
         h, p = math.radians(view.heading), math.radians(view.pitch)
         base.camera.setPos(view.center + Vec3(
             math.sin(h) * math.cos(p), -math.cos(h) * math.cos(p),

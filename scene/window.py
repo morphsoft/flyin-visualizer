@@ -3,7 +3,9 @@
 import math
 from bisect import bisect_left
 from collections import Counter
+from time import perf_counter
 from typing import Literal
+from zlib import crc32
 
 from direct.showbase.ShowBase import ShowBase
 from direct.task import Task
@@ -15,18 +17,18 @@ from panda3d.core import (
 
 from ..errors import GraphicsError
 from ..palette import Palette
-from ..player import Player
+from ..player import Player, SpeedWatch
 from ..show import Settings, ShowData
 from .camera import CameraRig
+from .city import HAZE, City, Sky
 from .controls import Controls
 from .drones import DroneView
 from .effects import BlastPool, Impact, Ripple, Wreck
+from .glow import Glow
 from .hud import Hud, free_areas
 from .network import Network
 from .sounds import SoundBox
 from .tags import thin_out
-
-HAZE = Vec4(0.075, 0.06, 0.16, 1)
 
 loadPrcFileData("", """
 window-title Fly-in
@@ -53,6 +55,7 @@ class ShowWindow(ShowBase):
         self.closed = False
         self._leaving = False
         self._task: PythonTask | None = None
+        self.glow: Glow | None = None
         self.data = data
         self.settings = settings
         self.player = Player(data.timeline.length)
@@ -76,14 +79,16 @@ class ShowWindow(ShowBase):
         self.setBackgroundColor(HAZE)
         self.render.setAntialias(AntialiasAttrib.MMultisample)
         self._build_lights()
+        self.stage: NodePath = self.render.attachNewNode("stage")
         self.palette = Palette()
-        self.network = Network(self.render, self.data, self.palette)
+        self.network = Network(self.stage, self.data, self.palette)
         drones = len(self.data.timeline.paths)
         self.rig = CameraRig(self, self.data.layout,
                              lambda aspect: free_areas(aspect, drones))
         self.drones = {
-            number: DroneView(self.render, path, self.palette.drone(number))
+            number: DroneView(self.stage, path, self.palette.drone(number))
             for number, path in self.data.timeline.paths.items()}
+        self._build_background()
         self._build_effects()
         self.sounds = SoundBox(self, self.settings.muted)
         self.selected: int | None = None
@@ -93,17 +98,40 @@ class ShowWindow(ShowBase):
         self.controls = Controls(self)
         self._task = self.taskMgr.add(self._every_frame, "show-frame")
 
+    def _build_background(self) -> None:
+        """Surround the map with a city, a sky and a soft glow."""
+        seed = crc32(" ".join(self.data.zones.zones).encode())
+        self.city = City(self.render, self.data, seed)
+        self._sky = Sky(self.render, self.data, seed)
+        self._speed_watch: SpeedWatch | None = None
+        self._last_frame = perf_counter()
+        if self.settings.quality == "low":
+            self.city.thin_out()
+            return
+        glow = Glow(self)
+        self.glow = glow if glow.works else None
+        if self.settings.quality == "auto":
+            self._speed_watch = SpeedWatch()
+
+    def use_low_quality(self) -> None:
+        """Give up the glow and most of the city to run faster."""
+        self._speed_watch = None
+        self.city.thin_out()
+        if self.glow:
+            self.glow.remove()
+            self.glow = None
+
     def _build_effects(self) -> None:
         """Prepare explosions, wrecks, ripples and the flash."""
         timeline, pads = self.data.timeline, self.data.layout.pads
         self.impact = Impact(self.settings.reduced_effects)
-        self.blasts = BlastPool(self.render, timeline)
+        self.blasts = BlastPool(self.stage, timeline)
         self.wrecks = {
-            number: Wreck(self.render, path, path.blast_time)
+            number: Wreck(self.stage, path, path.blast_time)
             for number, path in timeline.paths.items()
             if path.blast_time is not None}
         self.ripples = {
-            number: Ripple(self.render, path, pads,
+            number: Ripple(self.stage, path, pads,
                            self.palette.drone(number))
             for number, path in timeline.paths.items()}
         card = CardMaker("flash")
@@ -115,11 +143,11 @@ class ShowWindow(ShowBase):
     def _build_lights(self) -> None:
         """Add moonlight and a warm glow from the city."""
         ambient = AmbientLight("ambient")
-        ambient.setColor(Vec4(0.20, 0.22, 0.36, 1))
+        ambient.setColor(Vec4(0.24, 0.25, 0.31, 1))
         self.render.setLight(self.render.attachNewNode(ambient))
         for color, heading, pitch in (
-                (Vec4(0.55, 0.65, 0.95, 1), -40, -50),
-                (Vec4(0.45, 0.22, 0.30, 1), 130, -15)):
+                (Vec4(0.58, 0.64, 0.80, 1), -40, -50),
+                (Vec4(0.30, 0.26, 0.27, 1), 130, -15)):
             light = DirectionalLight("light")
             light.setColor(color)
             path = self.render.attachNewNode(light)
@@ -146,6 +174,9 @@ class ShowWindow(ShowBase):
             self.closed = True
             if hasattr(self, "sounds"):
                 self.sounds.close()
+            if self.glow:
+                self.glow.remove()
+                self.glow = None
             if self._task:          # the task list is shared by every show
                 self.taskMgr.remove(self._task)
                 self._task = None   # it would keep this show in memory
@@ -249,6 +280,18 @@ class ShowWindow(ShowBase):
             view.update(time, clock, self.rig, number == self.selected)
             view.place_ring(pads, time)
 
+    def _draw_background(self, clock: float) -> None:
+        """Animate the city, and simplify it on slow computers."""
+        now = perf_counter()
+        watch, seconds = self._speed_watch, now - self._last_frame
+        self._last_frame = now
+        if watch and watch.feed(seconds):
+            self.use_low_quality()
+        self.city.update(clock, self.rig.flat)
+        self._sky.update(self.rig.distance, self.rig.flat)
+        if self.glow:
+            self.glow.update(self.rig.aspect)
+
     def _draw_effects(self, clock: float) -> None:
         """Show explosions, wrecks and ripples for the current moment."""
         time = self.player.time
@@ -295,6 +338,7 @@ class ShowWindow(ShowBase):
         self._draw_drones(clock)
         self.rig.update(seconds, self._ride_target())
         self.network.update(clock, self.rig.flat)
+        self._draw_background(clock)
         self._draw_effects(clock)
         self.network.arrange_labels(self.rig, self.pointer, [
             box for wreck in self.wrecks.values() if wreck.tag.shown
